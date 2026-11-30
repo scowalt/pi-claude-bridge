@@ -241,6 +241,38 @@ describe("tool result with no parked query", () => {
 		assert.equal(replyText(reply), "answer after retry");
 	});
 
+	it("a tool result Claude Code rejects as too long resumes after pi's overflow compaction", async () => {
+		// Claude Code blocks the request at its own limit: a <synthetic> report and
+		// an is_error result, no API call. pi omits that attempt, compacts with
+		// willRetry, and continues from history that ends at the same tool result.
+		const tools = [{ name: "read", description: "Read a file", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } }];
+		let deliver;
+		const delivered = new Promise((r) => { deliver = r; });
+		scripts.push({ label: "overflowing", steps: [init("cc-overflow"), ...toolUse("toolu_11"), async () => { await delivered; },
+			{ type: "assistant", parent_tool_use_id: null, message: { id: "msg_synthetic", model: "<synthetic>", role: "assistant", content: [{ type: "text", text: "Prompt is too long" }] } },
+			{ type: "result", subtype: "success", is_error: true, result: "Prompt is too long" }] });
+		const ask = user("read a");
+		const signal = new AbortController().signal;
+		const parked = await streamSimple(model, { messages: [ask], tools }, { sessionId: "pi-overflow", signal }).result();
+		assert.equal(parked.stopReason, "toolUse");
+		const history = [ask, parked, toolResult("toolu_11")];
+		const failing = streamSimple(model, { messages: history, tools }, { sessionId: "pi-overflow", signal });
+		deliver();
+		const failed = await failing.result();
+		assert.equal(failed.stopReason, "error");
+		assert.equal(failed.errorMessage, "Prompt is too long");
+		await settle();
+
+		markRebuildForSession("pi-overflow", "session_compact:overflow:willRetry=true");
+		scripts.push({ label: "retry", steps: [init("cc-retry-overflow"), ...text("continued after compaction"), result("continued after compaction")] });
+		const reply = await streamSimple(model, { messages: history, tools }, { sessionId: "pi-overflow", signal }).result();
+
+		assert.equal(calls.length, 2, "the retry starts a fresh query");
+		assert.match(calls[1].prompt, /context was compacted/);
+		assert.equal(reply.stopReason, "stop");
+		assert.equal(replyText(reply), "continued after compaction");
+	});
+
 	it("an abort in one session does not orphan another session's resumed result", async () => {
 		const controller = new AbortController();
 		scripts.push({ label: "parked", steps: [init("cc-other"), ...toolUse("toolu_3"), (killed) => killed] });
