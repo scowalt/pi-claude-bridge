@@ -1,5 +1,9 @@
 # Changelog
 
+## UNRELEASED
+
+- **Fix: Claude Code plugins no longer load in bridge turns** — A plugin enabled in `~/.claude/settings.json` added its SessionStart context to every query, written for a Claude Code with its own tools and contradicting pi's instructions; hooks in `settings.json` itself still run.
+
 ## 0.13.1 — 2026-11-27
 
 - **Fix: preserve parent UI when headless subagents start (#292)** — Rate-limit warnings and other bridge notices still reach the parent session. Thanks @leierx.

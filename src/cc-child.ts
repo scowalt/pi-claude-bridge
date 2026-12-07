@@ -1,6 +1,9 @@
 // What every Claude Code subprocess the bridge spawns shares: its environment,
 // the context-file excludes, the effort mapping and how its failures read.
 
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { EffortLevel, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 
 // Applied to every Claude Code subprocess the bridge spawns — provider and compact
@@ -87,6 +90,25 @@ export function ccChildEnv(overrides: Record<string, string> = {}, parent: NodeJ
 // paths; the filename globs cover user, ancestor, project and .claude/ copies,
 // while rules need their own. Managed/policy memory is not excludable by design.
 export const CLAUDE_MD_EXCLUDES = ["**/CLAUDE.md", "**/AGENTS.md", "**/.claude/rules/**"];
+
+// Claude Code plugins are written for Claude Code as the harness. On the provider
+// path pi is the harness and Claude Code runs with no tools of its own, so a
+// plugin's SessionStart context tells the model to use tools it doesn't have,
+// beside pi's own instructions. Hooks in settings.json itself still run.
+//
+// The user's settings.json enables each plugin by id, and flag settings outrank
+// it, so the provider passes each id back as false. A missing or unreadable file
+// enables nothing, as for Claude Code itself.
+export function userPluginsOff(configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude")): Record<string, false> {
+	let enabled: unknown;
+	try {
+		enabled = JSON.parse(readFileSync(join(configDir, "settings.json"), "utf8"))?.enabledPlugins;
+	} catch {
+		return {};
+	}
+	if (!enabled || typeof enabled !== "object") return {};
+	return Object.fromEntries(Object.keys(enabled).map((id) => [id, false]));
+}
 
 // Pi reasoning levels → CC SDK effort levels
 export const REASONING_TO_EFFORT: Record<string, EffortLevel> = {

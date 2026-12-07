@@ -2,8 +2,10 @@
 // generated launch flags must be ones the native CLI accepts.
 import { it, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
@@ -25,6 +27,16 @@ for (const file of ["settings.json", "settings.local.json"]) {
 		hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: `touch '${repoHookRan}'` }] }] },
 	}));
 }
+// A plugin the user enabled in Claude Code must not add its SessionStart context to
+// bridge queries; a SessionStart hook in the user's settings.json still runs.
+const marketplace = join(cwd, "marketplace");
+mkdirSync(join(marketplace, ".claude-plugin"), { recursive: true });
+writeFileSync(join(marketplace, ".claude-plugin", "marketplace.json"), JSON.stringify({ name: "probe-market", owner: { name: "probe" }, plugins: [{ name: "probe", source: "./probe" }] }));
+mkdirSync(join(marketplace, "probe", ".claude-plugin"), { recursive: true });
+mkdirSync(join(marketplace, "probe", "hooks"));
+writeFileSync(join(marketplace, "probe", ".claude-plugin", "plugin.json"), JSON.stringify({ name: "probe", version: "1.0.0" }));
+const sessionStart = (text) => ({ SessionStart: [{ hooks: [{ type: "command", command: `echo ${text}` }] }] });
+writeFileSync(join(marketplace, "probe", "hooks", "hooks.json"), JSON.stringify({ hooks: sessionStart("PLUGIN-SESSION-CONTEXT") }));
 const requests = [], launches = [], env = {};
 const server = createServer(async (request, response) => {
 	const chunks = [];
@@ -51,6 +63,13 @@ before(async () => {
 	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 	Object.assign(env, { ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.address().port}`, ANTHROPIC_API_KEY: "offline-test", DISABLE_TELEMETRY: "1", DISABLE_ERROR_REPORTING: "1" });
 	for (const [key, value] of Object.entries(env)) process.env[key] = value;
+	const claude = createRequire(import.meta.url).resolve(`@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/claude`);
+	execFileSync(claude, ["plugin", "marketplace", "add", marketplace], { stdio: "pipe" });
+	execFileSync(claude, ["plugin", "install", "probe@probe-market"], { stdio: "pipe" });
+	const userSettings = join(process.env.CLAUDE_CONFIG_DIR, "settings.json");
+	const installed = JSON.parse(readFileSync(userSettings, "utf8"));
+	assert.equal(installed.enabledPlugins?.["probe@probe-market"], true, "the probe plugin is enabled in user settings");
+	writeFileSync(userSettings, JSON.stringify({ ...installed, hooks: sessionStart("USER-SESSION-CONTEXT") }));
 	for (const fn of handlers.session_start) fn({}, { cwd, sessionManager: { getSessionId: () => "pi-native" } });
 	__test.resetSharedSession();
 	__test.setQuery((params) => { launches.push(params.options); return query(params); });
@@ -94,6 +113,8 @@ it("native Claude Code accepts import, restart fork and prefix-write launches", 
 	assert.match(requests.at(-1), /REDACTED question/);
 
 	assert.equal(existsSync(repoHookRan), false, "a hook from the repo's .claude settings ran");
+	assert.match(requests[0], /USER-SESSION-CONTEXT/, "the user's own SessionStart hook ran");
+	for (const request of requests) assert.doesNotMatch(request, /PLUGIN-SESSION-CONTEXT/, "a Claude Code plugin's SessionStart hook ran");
 });
 
 it("a compacted tool turn resumes once, keeping its steer and compaction notice (#274)", { timeout: 10_000 }, async () => {

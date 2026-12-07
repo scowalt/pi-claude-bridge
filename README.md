@@ -123,6 +123,8 @@ What you may notice when using the bridge: how Claude Code's own hooks interact 
 
 pi sets `PI_CODING_AGENT=true` for child processes, including the Claude Code child. A hook can skip itself on that: `[ -n "$PI_CODING_AGENT" ] && exit 0`
 
+Claude Code plugins are turned off in bridge turns, so their hooks, skills and agents don't load. A plugin is written for Claude Code as the harness, and here pi is the harness. Use the plugin's pi package instead, if it has one.
+
 Hooks do not fire on isolated summary queries.
 
 You cannot rely on Claude Code's permission rules and PreToolUse hooks to block tools you don't want to run. Permissioning should take place on the Pi side when using the bridge.
