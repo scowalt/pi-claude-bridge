@@ -68,7 +68,7 @@ describe("MODELS projection", () => {
 	it("adds access-gated Mythos models cloned from their Fable siblings", () => {
 		const fable = (id) => mockPiAiModel(id, { contextWindow: 1000000, maxTokens: 128000, thinkingLevelMap: { xhigh: "xhigh", max: "max" } });
 		const models = buildModels([fable("claude-fable-5-1"), fable("claude-fable-5-2"), oneM("claude-opus-5-5")]);
-		assert.deepEqual(models.map((m) => m.id), ["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-mythos-5-2", "claude-mythos-5-1"]);
+		assert.deepEqual(models.map((m) => m.id), ["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-6", "claude-opus-5-5", "claude-mythos-5-2", "claude-mythos-5-1"]);
 		const m52 = find(models, "claude-mythos-5-2");
 		assert.equal(m52.name, "Claude Mythos 5.2");
 		assert.equal(m52.contextWindow, 1000000);
@@ -87,9 +87,18 @@ describe("MODELS projection", () => {
 		assert.equal(find(models, "claude-mythos-5-2").name, "pi-ai Mythos");
 	});
 
-	it("real pi-ai catalog gains Mythos at 1M", () => {
+	it("adds Opus 5.6 cloned from Opus 5.5 until pi-ai lists it", () => {
+		const opus = mockPiAiModel("claude-opus-5-5", { name: "Claude Opus 5.5", contextWindow: 1000000, maxTokens: 128000, thinkingLevelMap: { xhigh: "xhigh", max: "max" } });
+		const m56 = find(buildModels([opus]), "claude-opus-5-6");
+		assert.equal(m56.name, "Claude Opus 5.6");
+		assert.equal(m56.contextWindow, 1000000);
+		assert.equal(m56.maxTokens, 128000);
+		assert.deepEqual(m56.thinkingLevelMap, { xhigh: "xhigh", max: "max" });
+	});
+
+	it("real pi-ai catalog gains Opus 5.6 and Mythos at 1M", () => {
 		const models = buildModels(getModels("anthropic"));
-		for (const id of ["claude-mythos-5-2", "claude-mythos-5-1"]) {
+		for (const id of ["claude-opus-5-6", "claude-mythos-5-2", "claude-mythos-5-1"]) {
 			assert.ok(find(models, id), `${id} present`);
 			assert.deepEqual(resolveClaudeCodeRuntimeModel({ id }, PRO), { cliModelId: `${id}[1m]`, contextWindow: 1000000 });
 		}
@@ -105,7 +114,7 @@ describe("MODELS projection", () => {
 
 describe("Claude Code runtime policy", () => {
 	it("measured-1M ids send [1m] on every plan", () => {
-		for (const id of ["claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-2", "claude-mythos-5-1", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5"]) {
+		for (const id of ["claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-2", "claude-mythos-5-1", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5"]) {
 			assert.deepEqual(resolveClaudeCodeRuntimeModel(oneM(id), PRO), { cliModelId: `${id}[1m]`, contextWindow: 1000000 });
 		}
 	});
