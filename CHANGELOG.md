@@ -2,6 +2,8 @@
 
 ## UNRELEASED
 
+- **Add: Claude Sonnet 5.6 with 1M context** — Cloned from Sonnet 5.5 the same way as Opus 5.6, until pi-ai lists it. Measured at 1M on Max, bare and `[1m]`.
+
 - **Add: Claude Opus 5.6 with 1M context** — pi-ai 1.10.0 doesn't list it yet, so the bridge adds it, cloned from Opus 5.5, which Anthropic gives the same context window, max output and prices. Measured at 1M on Max, bare and `[1m]`. pi-ai's own entry replaces the clone once it lists the model.
 
 - **Fix: Claude Code plugins no longer load in bridge turns** — A plugin enabled in `~/.claude/settings.json` added its SessionStart context to every query, written for a Claude Code with its own tools and contradicting pi's instructions; hooks in `settings.json` itself still run.
