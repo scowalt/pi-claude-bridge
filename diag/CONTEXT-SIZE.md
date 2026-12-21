@@ -72,6 +72,8 @@ the footnote below the table).
 | `claude-mythos-5-1[1m]`  | —                | —               | 1M               | —               |
 | `claude-fable-5-2`        | —                | —               | 1M               | —               |
 | `claude-fable-5-2[1m]`   | —                | —               | 1M               | —               |
+| `claude-sonnet-5-6`       | —                | —               | 1M               | —               |
+| `claude-sonnet-5-6[1m]`  | —                | —               | 1M               | —               |
 | `claude-sonnet-5-5`       | 1M               | 1M              | —                | —               |
 | `claude-sonnet-5-5[1m]`  | 1M               | 1M              | —                | —               |
 | `claude-opus-5-6`         | —                | —               | 1M               | —               |
@@ -100,7 +102,8 @@ Opus 5.5 `.test-output/context-size/max-2026-09-23T13-50-08-107Z.json`,
 Sonnet 5.5 `.test-output/context-size/max-2026-09-28T18-33-28-340Z.json`
 (Pro credits on) and `.test-output/context-size/pro-2026-09-28T18-56-52-762Z.json`
 (Pro credits off), Mythos `.test-output/context-size/max-2026-11-10T19-30-15-749Z.json`,
-Opus 5.6 `.test-output/context-size/max-2026-12-21T21-49-46-231Z.json`
+Opus 5.6 `.test-output/context-size/max-2026-12-21T21-49-46-231Z.json`,
+Sonnet 5.6 `.test-output/context-size/max-2026-12-21T22-04-18-622Z.json`
 (Max credits off)
 
 `—` = not yet tested in that condition. Max-credits-on matched Pro-credits-on

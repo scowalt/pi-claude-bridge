@@ -24,10 +24,12 @@ const FAMILY_ORDER = ["fable", "opus", "sonnet", "haiku", "mythos"];
 // - Claude Mythos: Anthropic serves it only to approved programs, so pi-ai
 //   doesn't list it. Cloned from the Fable release it shipped beside. Requests
 //   fail on accounts without access.
-// - Claude Opus 5.6: released 2026-12-21, after pi-ai 1.10.0. Anthropic's
-//   models page gives it Opus 5.5's 1M context, 128K output and prices.
+// - Claude Opus 5.6 and Sonnet 5.6: released 2026-12-21, after pi-ai 1.10.0.
+//   Anthropic's models page gives each the 1M context, 128K output and prices
+//   of its 5.5 release.
 const CLONED_MODELS: Record<string, { from: string; name: string }> = {
 	"claude-opus-5-6": { from: "claude-opus-5-5", name: "Claude Opus 5.6" },
+	"claude-sonnet-5-6": { from: "claude-sonnet-5-5", name: "Claude Sonnet 5.6" },
 	"claude-mythos-5-2": { from: "claude-fable-5-2", name: "Claude Mythos 5.2" },
 	"claude-mythos-5-1": { from: "claude-fable-5-1", name: "Claude Mythos 5.1" },
 };
@@ -101,7 +103,7 @@ type ClaudeCodeRuntimeModel = {
 // - The registered contextWindow must match the window the bridge actually
 //   requests, or pi's status bar and compaction threshold misreport.
 // [1m] ids that serve 1M on every plan (sonnet-5-5 measured on Pro with and
-// without Extra Usage; opus-5-6, opus-5-5, fable-5-2, mythos-5-1 and mythos-5-2
+// without Extra Usage; opus-5-6, sonnet-5-6, opus-5-5, fable-5-2, mythos-5-1 and mythos-5-2
 // on Max).
 // A new model serves 200K until someone measures it (diag/context-size.mjs) and
 // adds it here. Known exception unrelated to long context: fable-5 is not included
@@ -118,6 +120,7 @@ const MEASURED_ONE_M = new Set([
 	"claude-opus-4-8",
 	"claude-opus-4-7",
   "claude-sonnet-5",
+	"claude-sonnet-5-6",
 	"claude-sonnet-5-5",
 	"claude-haiku-5-5",
 ]);
