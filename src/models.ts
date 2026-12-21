@@ -1,6 +1,6 @@
 // Model selection + display-order policy for the model picker. The picker is
 // driven by pi-ai's anthropic catalog: models appear (and disappear) with it.
-// The one exception is GATED_MODELS, for access-gated ids pi-ai leaves out.
+// The one exception is CLONED_MODELS, for ids pi-ai leaves out.
 // Extracted from index.ts so tests can import without activating the extension.
 
 const TWO_HUNDRED_K_CONTEXT = 200_000;
@@ -17,21 +17,25 @@ function isDatedAlias(id: string): boolean {
 // it, and pi falls back to a provider's first model when it has no default.
 const FAMILY_ORDER = ["fable", "opus", "sonnet", "haiku", "mythos"];
 
-// Access-gated models pi-ai's catalog leaves out. Anthropic serves Claude Mythos
-// only to approved programs, so pi-ai doesn't list it and the picker would never
-// show it. Each one is cloned from the Fable release it shipped beside, which
-// shares its context window, max output, thinking levels and input types
-// (measured, diag/CONTEXT-SIZE.md). Requests fail on accounts without access.
-// If pi-ai ever lists one, its own entry wins.
-const GATED_MODELS: Record<string, { from: string; name: string }> = {
+// Models pi-ai's catalog leaves out, so the picker would never show them. Each
+// one is cloned from a sibling that shares its context window, max output,
+// thinking levels and input types (measured, diag/CONTEXT-SIZE.md). If pi-ai
+// ever lists one, its own entry wins.
+// - Claude Mythos: Anthropic serves it only to approved programs, so pi-ai
+//   doesn't list it. Cloned from the Fable release it shipped beside. Requests
+//   fail on accounts without access.
+// - Claude Opus 5.6: released 2026-12-21, after pi-ai 1.10.0. Anthropic's
+//   models page gives it Opus 5.5's 1M context, 128K output and prices.
+const CLONED_MODELS: Record<string, { from: string; name: string }> = {
+	"claude-opus-5-6": { from: "claude-opus-5-5", name: "Claude Opus 5.6" },
 	"claude-mythos-5-2": { from: "claude-fable-5-2", name: "Claude Mythos 5.2" },
 	"claude-mythos-5-1": { from: "claude-fable-5-1", name: "Claude Mythos 5.1" },
 };
 
-function withGatedModels<T extends { id: string; [key: string]: any }>(piAiModels: T[]): T[] {
+function withClonedModels<T extends { id: string; [key: string]: any }>(piAiModels: T[]): T[] {
 	const listed = new Set(piAiModels.map((m) => m.id));
 	const added: T[] = [];
-	for (const [id, { from, name }] of Object.entries(GATED_MODELS)) {
+	for (const [id, { from, name }] of Object.entries(CLONED_MODELS)) {
 		const sibling = piAiModels.find((m) => m.id === from);
 		if (listed.has(id) || !sibling) continue;
 		added.push({ ...sibling, id, name });
@@ -49,7 +53,7 @@ function versionRank(id: string): { family: string; tuple: [number, number] } {
 }
 
 export function buildModels<T extends { id: string; [key: string]: any }>(piAiModels: T[]) {
-	return withGatedModels(piAiModels)
+	return withClonedModels(piAiModels)
 		.filter((m) => typeof m.id === "string" && !isDatedAlias(m.id))
 		.sort((a, b) => {
 			const fa = FAMILY_ORDER.indexOf(versionRank(a.id).family);
@@ -97,7 +101,8 @@ type ClaudeCodeRuntimeModel = {
 // - The registered contextWindow must match the window the bridge actually
 //   requests, or pi's status bar and compaction threshold misreport.
 // [1m] ids that serve 1M on every plan (sonnet-5-5 measured on Pro with and
-// without Extra Usage; opus-5-5, fable-5-2, mythos-5-1 and mythos-5-2 on Max).
+// without Extra Usage; opus-5-6, opus-5-5, fable-5-2, mythos-5-1 and mythos-5-2
+// on Max).
 // A new model serves 200K until someone measures it (diag/context-size.mjs) and
 // adds it here. Known exception unrelated to long context: fable-5 is not included
 // with Pro account without Extra Usage.
@@ -107,6 +112,7 @@ const MEASURED_ONE_M = new Set([
 	"claude-fable-5",
 	"claude-fable-5-1",
 	"claude-fable-5-2",
+	"claude-opus-5-6",
 	"claude-opus-5-5",
 	"claude-opus-5",
 	"claude-opus-4-8",
