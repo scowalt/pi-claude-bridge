@@ -1,4 +1,4 @@
-// Provider-level: the system prompt actually handed to Claude Code. By default CC's preset
+// Provider-level: the system prompt and bash tool actually handed to Claude Code. By default CC's preset
 // goes in front with pi's whole prompt appended; provider.systemPromptPreset: false sends
 // pi's prompt alone as a plain string. Runs real Claude Code against a local API stub (offline, no network).
 import { it, before, after } from "node:test";
@@ -29,7 +29,7 @@ const say = (text) => ({ role: "assistant", content: [{ type: "text", text }], p
 const originalAgentDir = process.env.PI_CODING_AGENT_DIR;
 const sentSystemText = () => (requestSystems.at(-1) ?? []).map((b) => b.text ?? "").join("\n");
 
-const launches = [], requestSystems = [], env = {};
+const launches = [], requestSystems = [], requestTools = [], env = {};
 const server = createServer(async (request, response) => {
 	const chunks = [];
 	for await (const chunk of request) chunks.push(chunk);
@@ -39,6 +39,7 @@ const server = createServer(async (request, response) => {
 	}
 	const body = JSON.parse(Buffer.concat(chunks).toString());
 	requestSystems.push(body.system);
+	requestTools.push(body.tools ?? []);
 	const event = (type, fields) => `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
 	response.writeHead(200, { "content-type": "text/event-stream" });
 	response.end([
@@ -124,4 +125,25 @@ it("switching the preset changes the digest and re-imports the session", { timeo
 	assert.notEqual(switched.ccSessionId, first.ccSessionId, "a changed prompt takes a full import into a new CC session");
 	assert.equal(launches.at(-1).forkSession, undefined, "a prompt change is a full import, not a fork");
 	assert.equal(launches.at(-1).resume, switched.ccSessionId, "the full import resumes the new CC session");
+});
+
+// CC saves the tools with the session and replays them on resume, so without a full
+// import a session started before the bash text changed keeps the old text for good.
+it("a resumed session gets the bash tool's current text", { timeout: 120_000 }, async () => {
+	writeConfig({});
+	activate();
+	__test.resetSharedSession();
+	const parameters = { type: "object", properties: { command: { type: "string" }, timeout: { type: "number" } } };
+	// pi carries a session's tools on its system message.
+	const turn = (description, ...rest) =>
+		startTurn("sp-bash", [{ ...head({ cwd }), toolsAdded: [{ name: "bash", description, parameters }] }, user("one"), ...rest]);
+	const sentBash = () => requestTools.at(-1).find((tool) => tool.name.endsWith("__bash"))?.description;
+	await turn("Old text.");
+	const first = __test.getSharedSession("sp-bash");
+	assert.match(sentBash(), /^Old text\./);
+	// Control: the same text again reuses the CC session.
+	await turn("Old text.", say("ACK"), user("two"));
+	assert.equal(__test.getSharedSession("sp-bash").ccSessionId, first.ccSessionId, "an unchanged bash tool reuses the CC session");
+	await turn("New text.", say("ACK"), user("two"), say("ACK"), user("three"));
+	assert.match(sentBash(), /^New text\./);
 });
