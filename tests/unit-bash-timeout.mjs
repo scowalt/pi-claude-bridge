@@ -26,7 +26,7 @@ it("bash runs with a 120s default timeout only under the bridge's models", () =>
 
 /** The tools as Claude Code lists them from the bridge's MCP server. */
 async function listTools(...tools) {
-	const [server] = Object.values(__test.buildMcpServers(tools, new QueryContext()));
+	const [server] = Object.values(__test.buildMcpServers(__test.resolveMcpTools({ messages: [], tools }).mcpTools, new QueryContext()));
 	const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
 	const client = new Client({ name: "test", version: "1.0.0" });
 	await Promise.all([server.instance.connect(serverSide), client.connect(clientSide)]);

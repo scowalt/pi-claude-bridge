@@ -571,8 +571,8 @@ function debugSessionPaths(label: string, cwd: string, jsonlPath: string): void 
 }
 
 // Compare pi's values, then retain CC's own records up to the last valid cut.
-// `promptDigest` hashes the provider's whole system prompt plus the preset setting; a
-// change takes a full import, the only path on which CC records a new one.
+// `promptDigest` hashes the provider's whole system prompt, the preset setting and the
+// bash tool's text; a change takes a full import, the only path on which CC records new ones.
 function syncSharedSession(
 	messages: Context["messages"],
 	cwd: string,
@@ -732,6 +732,7 @@ export const __test = {
 	drainForAbort,
 	CC_CHILD_ENV,
 	ccChildEnv,
+	resolveMcpTools,
 	buildMcpServers,
 };
 
@@ -848,7 +849,7 @@ function resolveMcpTools(context: Context): {
 	customToolNameToSdk: Map<string, string>;
 	customToolNameToPi: Map<string, string>;
 } {
-	const mcpTools = context.tools ?? [];
+	const mcpTools = (context.tools ?? []).map(describeBashTimeout);
 	const customToolNameToSdk = new Map<string, string>();
 	const customToolNameToPi = new Map<string, string>();
 	for (const tool of mcpTools) {
@@ -873,7 +874,7 @@ function resolveMcpTools(context: Context): {
 // correct query's state while multiple queries run concurrently.
 function buildMcpServers(tools: Tool[], queryCtx: QueryContext): Record<string, ReturnType<typeof createToolServer>> | undefined {
 	if (!tools.length) return undefined;
-	const mcpTools = tools.map(describeBashTimeout).map((tool) => ({
+	const mcpTools = tools.map((tool) => ({
 		name: tool.name,
 		description: tool.description,
 		inputSchema: tool.parameters,
@@ -1938,7 +1939,8 @@ function streamClaudeAgentSdk(model: Model<any>, context: Context, options?: Sim
 		// Read before the consume below: with no query parked (an overflow retried
 		// after compaction), the session's mark is the only sign of the rewrite.
 		const historyRewritten = rewrittenUnderQuery || (piSessionId !== null && historyRewrittenBySession.has(piSessionId));
-		const promptDigest = createHash("sha256").update(JSON.stringify([providerSettings.systemPromptPreset ?? null, systemPromptText ?? ""])).digest("hex");
+		const bashText = mcpTools.filter((tool) => tool.name === "bash").map((tool) => [tool.description, tool.parameters]);
+		const promptDigest = createHash("sha256").update(JSON.stringify([providerSettings.systemPromptPreset ?? null, systemPromptText ?? "", ...bashText])).digest("hex");
 		const promptBlocks = extractUserPromptBlocks(context.messages);
 		let promptText = extractUserPrompt(context.messages) ?? "";
 		if (!promptText && !promptBlocks && (historyRewritten || unparkedToolResult)) {
