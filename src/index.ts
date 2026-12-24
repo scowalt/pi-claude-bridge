@@ -23,6 +23,7 @@ import { makePromptStream, userMessage, type PromptStream } from "./prompt-strea
 import { claudeCodeSettings, globalConfigPath, loadConfig, type Config } from "./config.js";
 import { collectCarriedAttachments } from "./attachments.js";
 import { createToolServer } from "./mcp-server.js";
+import { BASH_DEFAULT_TIMEOUT_SECONDS, describeBashTimeout } from "./bash-timeout.js";
 import { nonSystemMessages, toBridgeContext } from "./transcript.js";
 import { forgetSessionCwd, rememberSessionCwd, rememberSummarySession, sessionCwdFor, summarySessionFor } from "./session-cwd.js";
 import { updateUsage, type SdkUsage } from "./usage.js";
@@ -570,8 +571,8 @@ function debugSessionPaths(label: string, cwd: string, jsonlPath: string): void 
 }
 
 // Compare pi's values, then retain CC's own records up to the last valid cut.
-// `promptDigest` hashes the provider's whole system prompt plus the preset setting; a
-// change takes a full import, the only path on which CC records a new one.
+// `promptDigest` hashes the provider's whole system prompt, the preset setting and the
+// bash tool's text; a change takes a full import, the only path on which CC records new ones.
 function syncSharedSession(
 	messages: Context["messages"],
 	cwd: string,
@@ -731,6 +732,7 @@ export const __test = {
 	drainForAbort,
 	CC_CHILD_ENV,
 	ccChildEnv,
+	resolveMcpTools,
 	buildMcpServers,
 };
 
@@ -847,7 +849,7 @@ function resolveMcpTools(context: Context): {
 	customToolNameToSdk: Map<string, string>;
 	customToolNameToPi: Map<string, string>;
 } {
-	const mcpTools = context.tools ?? [];
+	const mcpTools = (context.tools ?? []).map(describeBashTimeout);
 	const customToolNameToSdk = new Map<string, string>();
 	const customToolNameToPi = new Map<string, string>();
 	for (const tool of mcpTools) {
@@ -1937,7 +1939,8 @@ function streamClaudeAgentSdk(model: Model<any>, context: Context, options?: Sim
 		// Read before the consume below: with no query parked (an overflow retried
 		// after compaction), the session's mark is the only sign of the rewrite.
 		const historyRewritten = rewrittenUnderQuery || (piSessionId !== null && historyRewrittenBySession.has(piSessionId));
-		const promptDigest = createHash("sha256").update(JSON.stringify([providerSettings.systemPromptPreset ?? null, systemPromptText ?? ""])).digest("hex");
+		const bashText = mcpTools.filter((tool) => tool.name === "bash").map((tool) => [tool.description, tool.parameters]);
+		const promptDigest = createHash("sha256").update(JSON.stringify([providerSettings.systemPromptPreset ?? null, systemPromptText ?? "", ...bashText])).digest("hex");
 		const promptBlocks = extractUserPromptBlocks(context.messages);
 		let promptText = extractUserPrompt(context.messages) ?? "";
 		if (!promptText && !promptBlocks && (historyRewritten || unparkedToolResult)) {
@@ -2359,14 +2362,14 @@ export default function (pi: ExtensionAPI) {
 		sponsorMarkRebuildForSession(ctx.sessionManager.getSessionId(), `session_compact:${event.reason}:willRetry=${event.willRetry}`));
 	pi.on("session_tree", (_event, ctx) => sponsorMarkRebuildForSession(ctx.sessionManager.getSessionId(), "session_tree"));
 
-	// Claude Code models expect bash to time out (CC's default is 120s); pi's bash has none.
+	// Apply the bash default that describeBashTimeout tells Claude about.
 	// Set it on the execution copy pi hands tool_call handlers, not in the stored call, so
 	// pi's history keeps the arguments CC sent and a rebuild matches CC's records (#203).
 	// A `background: true` call (added by an extension) doesn't block the turn, so it gets no default.
 	pi.on("tool_call", (event, ctx) => {
 		if (isToolCallEventType("bash", event) && event.input.timeout == null && ctx.model?.provider === PROVIDER_ID
 			&& (event.input as { background?: unknown }).background !== true) {
-			event.input.timeout = 120;
+			event.input.timeout = BASH_DEFAULT_TIMEOUT_SECONDS;
 		}
 	});
 

@@ -2,6 +2,8 @@
 
 ## UNRELEASED
 
+- **Fix: the bash tool tells Claude about its 120-second default timeout** — Claude was sent pi's "no default timeout" text, so it started long commands without a timeout and lost them. The description now names the default and says to set `timeout` for longer commands. A session started before the update gets the new text on its next prompt, at the cost of one prompt-cache rewrite.
+
 - **Add: Claude Sonnet 5.6 with 1M context** — Cloned from Sonnet 5.5 the same way as Opus 5.6, until pi-ai lists it. Measured at 1M on Max, bare and `[1m]`.
 
 - **Add: Claude Opus 5.6 with 1M context** — pi-ai 1.10.0 doesn't list it yet, so the bridge adds it, cloned from Opus 5.5, which Anthropic gives the same context window, max output and prices. Measured at 1M on Max, bare and `[1m]`. pi-ai's own entry replaces the clone once it lists the model.
