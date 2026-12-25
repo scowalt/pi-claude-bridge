@@ -377,6 +377,42 @@ function isolatedStreamFn(model: Model<any>, context: Context, options?: SimpleS
 	return stream;
 }
 
+function wantsSummaryFork(options?: SimpleStreamOptions): boolean {
+	return options?.headers?.["x-claude-bridge-fork"] === "1";
+}
+
+function providerQuerySettings() {
+	return { ...claudeCodeSettings(providerSettings), claudeMdExcludes: CLAUDE_MD_EXCLUDES,
+		enabledPlugins: userPluginsOff(), includeGitInstructions: false, outputStyle: "default" };
+}
+
+function providerSystemPrompt(text?: string) {
+	return providerSettings.systemPromptPreset
+		? { type: "preset" as const, preset: providerSettings.systemPromptPreset, append: text }
+		: text;
+}
+
+async function summaryFork(context: Context, options: SimpleStreamOptions | undefined, model: string) {
+	const state = sessionStateFor(options?.sessionId);
+	if (!state || state.dirtyTail || state.model !== model) throw new Error("No matching Claude session to fork");
+	const history = context.messages.slice(0, -1);
+	const match = compareHistory(digestMessages(history), state);
+	if (!match.equal || match.cutCount !== history.length) throw new Error("Claude fork history mismatch");
+	await waitForSessionWriter(state.ccSessionId, options?.signal);
+	options?.signal?.throwIfAborted();
+	const cut = resolveRecordingCut(readTranscript(state), state, match.cutCount);
+	return {
+		cwd: state.cwd,
+		resume: state.ccSessionId,
+		resumeSessionAt: cut.uuid,
+		forkSession: true,
+		settingSources: ["user"] satisfies SettingSource[],
+		settings: providerQuerySettings(),
+		systemPrompt: providerSystemPrompt(context.systemPrompt),
+		mcpServers: buildMcpServers(resolveMcpTools(context).mcpTools, null),
+	};
+}
+
 async function runIsolatedSummary(
 	model: Model<any>,
 	context: Context,
@@ -394,7 +430,8 @@ async function runIsolatedSummary(
 	};
 
 	try {
-		const promptText = extractUserPrompt(context.messages);
+		const fork = wantsSummaryFork(options);
+		const promptText = extractUserPrompt(fork ? context.messages.slice(-1) : context.messages);
 		if (!promptText) throw new Error("runIsolatedSummary: one-off summary without a user prompt (last message is not user?)");
 		const cwd = sessionCwdFor(summarySessionFor(options?.signal) ?? options?.sessionId);
 		const claudeExecutable = providerSettings.pathToClaudeCodeExecutable;
@@ -421,6 +458,7 @@ async function runIsolatedSummary(
 				...(effort ? { effort } : {}),
 				...(thinking ? { thinking } : {}),
 				...(claudeExecutable ? { pathToClaudeCodeExecutable: claudeExecutable } : {}),
+				...(fork ? await summaryFork(context, options, cliModel) : {}),
 				...makeCliDebugOptions("compact-summary"),
 			},
 		});
@@ -430,6 +468,7 @@ async function runIsolatedSummary(
 			else options.signal.addEventListener("abort", onAbort, { once: true });
 		}
 
+		let usage: SdkUsage | undefined;
 		let assistantText = "";
 		let finalText = "";
 		let errorText: string | undefined;
@@ -447,6 +486,7 @@ async function runIsolatedSummary(
 					if (block.type === "text" && typeof block.text === "string") assistantText += block.text;
 				}
 			} else if (message.type === "result") {
+				usage = message.usage;
 				logServedContextWindow("compact summary", message, model);
 				errorText = resultErrorText(message);
 				if (!errorText && message.subtype === "success") finalText = message.result || assistantText;
@@ -460,7 +500,7 @@ async function runIsolatedSummary(
 			return;
 		}
 
-		const text = finalText || assistantText;
+		const text = fork ? finalText : finalText || assistantText;
 		if (errorText || !text.trim()) {
 			const msg = errorText ?? "Claude Code summary returned empty text";
 			debug(`compact summary: error ${msg}`);
@@ -469,7 +509,9 @@ async function runIsolatedSummary(
 		}
 
 		debug(`compact summary: done textLen=${text.length}`);
-		endStream(stream, { type: "done", reason: "stop", message: newAssistantOutput(model, text, "stop") });
+		const output = newAssistantOutput(model, text, "stop");
+		if (fork && usage) updateUsage(output, usage, model);
+		endStream(stream, { type: "done", reason: "stop", message: output });
 	} catch (err) {
 		const msg = errorMessage(err);
 		debug("runIsolatedSummary threw; pushing terminal error", err);
@@ -872,13 +914,14 @@ function resolveMcpTools(context: Context): {
 // it, and a handler that runs first parks its resolver in `pendingToolCalls`.
 // Handlers close over the captured `queryCtx`, ensuring they operate on the
 // correct query's state while multiple queries run concurrently.
-function buildMcpServers(tools: Tool[], queryCtx: QueryContext): Record<string, ReturnType<typeof createToolServer>> | undefined {
+function buildMcpServers(tools: Tool[], queryCtx: QueryContext | null): Record<string, ReturnType<typeof createToolServer>> | undefined {
 	if (!tools.length) return undefined;
 	const mcpTools = tools.map((tool) => ({
 		name: tool.name,
 		description: tool.description,
 		inputSchema: tool.parameters,
 		handler: async (toolCallId: string) => {
+			if (!queryCtx) throw new Error("Tools are disabled during summary forks");
 			queryCtx.dispatchedToolCalls.add(toolCallId);
 			if (queryCtx.pendingResults.has(toolCallId)) {
 				const result = queryCtx.pendingResults.get(toolCallId)!;
@@ -1770,7 +1813,7 @@ function streamClaudeAgentSdk(model: Model<any>, context: Context, options?: Sim
 	// Pi's compaction, branch-summary and bug-report calls use cacheRetention:"none"
 	// in completeSummarization. Their prompts are one-off, so route them to an isolated
 	// persistSession:false CC process without session sync.
-	if (options?.cacheRetention === "none") {
+	if (options?.cacheRetention === "none" || wantsSummaryFork(options)) {
 		debug(`provider: one-off summarizer call (cacheRetention none) routed to isolated summary, msgs=${context.messages.length}`);
 		traceEvent("route", { callId: traceCallId, route: "isolated-summary" });
 		return isolatedStreamFn(model, context, options, traceCallId);
@@ -2059,17 +2102,8 @@ function streamClaudeAgentSdk(model: Model<any>, context: Context, options?: Sim
 			// hit on every transition. Cost here is nil: the setting also strips
 			// CC's git-workflow guidance from its Bash tool prompt, but the provider
 			// path runs CC with `tools: []`, so those definitions never ship.
-			settings: {
-				...claudeCodeSettings(providerSettings),
-				claudeMdExcludes: CLAUDE_MD_EXCLUDES,
-				enabledPlugins: userPluginsOff(),
-				includeGitInstructions: false,
-				// A user's output style is persona text written for standalone Claude Code; pi owns the persona here.
-				outputStyle: "default",
-			},
-			systemPrompt: providerSettings.systemPromptPreset
-				? { type: "preset", preset: providerSettings.systemPromptPreset, append: systemPromptText ?? undefined }
-				: systemPromptText ?? undefined,
+			settings: providerQuerySettings(),
+			systemPrompt: providerSystemPrompt(systemPromptText),
 			model: cliModel,
 			strictMcpConfig: strictMcpConfigEnabled,
 			extraArgs,
