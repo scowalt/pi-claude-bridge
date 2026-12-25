@@ -145,3 +145,24 @@ it("Claude Code's reserved transcript markers reach the API through stdin", asyn
 		assert.equal(launches.at(-1).env.CLAUDE_CODE_RESUME_INTERRUPTED_TURN, undefined);
 	}
 });
+
+// CC runs these itself and starts a new session, which the bridge treats as fatal (#279).
+// It reads the command from the turn's last block.
+it("a message that names a session-resetting CC command reaches the model and keeps the session", { timeout: 120_000 }, async () => {
+	const image = { type: "image", mimeType: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" };
+	const history = [user("remember banana"), say("noted")];
+	for (const [content, sent] of [
+		["/clear", "/clear"],
+		["/new", "/new"],
+		["/reset", "/reset"],
+		["/clear then say hi", "/clear then say hi"],
+		[[image, { type: "text", text: "see image" }, { type: "text", text: "/clear" }], "/clear"],
+	]) {
+		history.push(user(content));
+		history.push(await turn(history, AbortSignal.timeout(20_000)));
+		const last = JSON.parse(requests.at(-1)).findLast((message) => message.role === "user");
+		const texts = typeof last.content === "string" ? [last.content] : last.content.map((block) => block.text?.trim());
+		assert.ok(texts.includes(sent), `the model received ${sent}: ${JSON.stringify(texts)}`);
+		assert.match(requests.at(-1), /remember banana/, `${sent} kept the conversation`);
+	}
+});
