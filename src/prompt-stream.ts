@@ -90,6 +90,16 @@ export function makePromptStream(): PromptStream {
 	};
 }
 
+/** CC runs these itself and starts a new session, abandoning the one the bridge
+ *  records (#279). It reads a command from the start of the last block only. */
+const SESSION_RESET_COMMAND = /^\/(?:clear|new|reset)(?!\S)/;
+
+function namesSessionReset(content: SDKUserMessage["message"]["content"]): boolean {
+	if (typeof content === "string") return SESSION_RESET_COMMAND.test(content);
+	const last = content.at(-1);
+	return last?.type === "text" && SESSION_RESET_COMMAND.test(last.text);
+}
+
 /** Ordinary user messages omit `uuid`; steering callers add a fresh one to match
  *  the later replay acknowledgement from CC. */
 export function userMessage(content: SDKUserMessage["message"]["content"], priority?: SDKUserMessage["priority"]): SDKUserMessage {
@@ -98,5 +108,7 @@ export function userMessage(content: SDKUserMessage["message"]["content"], prior
 		message: { role: "user", content } as SDKUserMessage["message"],
 		parent_tool_use_id: null,
 		...(priority ? { priority } : {}),
+		// Delivered as written, with no command dispatch.
+		...(namesSessionReset(content) ? { client_composed: true } : {}),
 	};
 }
