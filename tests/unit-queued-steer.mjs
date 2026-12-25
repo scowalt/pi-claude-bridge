@@ -128,6 +128,9 @@ for (const [name, laterTurn, absorbedSteers, tag = ""] of [
 	["later-turn steering", true, 0],
 	// CC never replays a turn's opening prompt holding one of its own tags.
 	["a later-turn steer holding <task-notification>", true, 0, "<task-notification><task-id>abc</task-id></task-notification> "],
+	// CC would run these as its own command and start a new session (#279).
+	["a later-turn steer starting with /clear", true, 0, "/clear "],
+	["an absorbed steer starting with /clear", false, 1, "/clear "],
 	["one absorbed steer", false, 1],
 	["65 absorbed steers", false, 65],
 	["queued opener plus 64 absorbed steers", true, 64],
