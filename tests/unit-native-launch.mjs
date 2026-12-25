@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
+import { getSessionPath } from "cc-session-io";
 import { digestMessages } from "../src/message-digests.js";
 const mod = await import("../src/index.js");
 const { __test } = mod;
@@ -50,7 +51,7 @@ const server = createServer(async (request, response) => {
 	const event = (type, fields) => `event: ${type}\ndata: ${JSON.stringify({ type, ...fields })}\n\n`;
 	response.writeHead(200, { "content-type": "text/event-stream" });
 	response.end([
-		event("message_start", { message: { id: `msg_${requests.length}`, type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } }),
+		event("message_start", { message: { id: `msg_${requests.length}`, type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 4321 } } }),
 		event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
 		event("content_block_delta", { index: 0, delta: { type: "text_delta", text: "ACK" } }),
 		event("content_block_stop", { index: 0 }),
@@ -165,4 +166,27 @@ it("a message that names a session-resetting CC command reaches the model and ke
 		assert.ok(texts.includes(sent), `the model received ${sent}: ${JSON.stringify(texts)}`);
 		assert.match(requests.at(-1), /remember banana/, `${sent} kept the conversation`);
 	}
+});
+
+it("summary forks send prior history without changing the source session", { timeout: 60_000 }, async () => {
+	const fork = (history, sessionId = "pi-native") => provider.streamSimple(model, {
+		messages: [...history, user("summary-only instruction")],
+	}, { sessionId, cacheRetention: "none", headers: { "x-claude-bridge-fork": "1" } }).result();
+	const seed = user("original project code 7391");
+	const history = [seed, await turn([seed])];
+	const state = __test.getSharedSession("pi-native");
+	const path = getSessionPath(state.ccSessionId, state.cwd, process.env.CLAUDE_CONFIG_DIR);
+	const count = launches.length;
+	assert.equal((await fork(history, "missing")).stopReason, "error");
+	assert.equal((await fork([user("unrelated"), history[1]])).stopReason, "error");
+	assert.equal(launches.length, count);
+	const before = readFileSync(path);
+	const result = await fork(history);
+	assert.equal(result.stopReason, "stop", result.errorMessage);
+	assert.equal(result.usage.cacheRead, 4321);
+	assert.match(requests.at(-1), /original project code 7391.*ACK.*summary-only instruction/);
+	assert.equal(__test.getSharedSession("pi-native"), state);
+	assert.ok(before.equals(readFileSync(path)));
+	await turn([...history, user("continue")]);
+	assert.doesNotMatch(requests.at(-1), /summary-only instruction/);
 });
