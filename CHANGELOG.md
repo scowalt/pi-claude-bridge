@@ -2,6 +2,8 @@
 
 ## UNRELEASED
 
+- **Fix: report Claude’s cache lifetime** — Pi extensions can distinguish five-minute and one-hour cache writes when Claude reports the breakdown.
+
 - **Add: cached summary forks** — `x-claude-bridge-fork: 1` summarizes a matching Claude session without appending to it and rejects missing or mismatched history.
 
 - **Fix: a message starting with `/clear`, `/new` or `/reset` no longer kills pi (#279)** — Claude Code ran it as its own command and started a new session, which the bridge treats as fatal. The model now receives it as text; it does not clear the conversation.
