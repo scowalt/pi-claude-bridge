@@ -43,6 +43,26 @@ describe("updateUsage", () => {
 		assert.equal(output.usage.cost.total, 210);
 	});
 
+	it("keeps one-hour writes through a partial delta without counting them twice", () => {
+		const output = emptyOutput();
+		updateUsage(output, {
+			cache_creation_input_tokens: 40,
+			cache_creation: { ephemeral_1h_input_tokens: 30, ephemeral_5m_input_tokens: 10 },
+		}, model);
+		updateUsage(output, { cache_creation_input_tokens: 40, output_tokens: 2 }, model);
+		assert.equal(output.usage.cacheWrite1h, 30);
+		assert.equal(output.usage.cacheWrite, 40);
+		assert.equal(output.usage.totalTokens, 42);
+	});
+
+	it("distinguishes five-minute writes from an unknown cache lifetime", () => {
+		const output = emptyOutput();
+		updateUsage(output, { cache_creation_input_tokens: 40, cache_creation: null }, model);
+		assert.equal(output.usage.cacheWrite1h, undefined);
+		updateUsage(output, { cache_creation: { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 40 } }, model);
+		assert.equal(output.usage.cacheWrite1h, 0);
+	});
+
 	it("ignores flat thinking_tokens and reasoning_tokens, which no SDK version emits", () => {
 		const output = emptyOutput();
 		// The flat thinking_tokens is the exact shape the old code read; reading either would
