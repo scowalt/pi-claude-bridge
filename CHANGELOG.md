@@ -2,6 +2,8 @@
 
 ## UNRELEASED
 
+- **Fix: a thinking level changed mid-turn reaches Claude** — When a steer joins a running turn, Claude now continues at pi's current level. Before, it kept the level the turn started at. Works on Opus 5.6 and Sonnet 5.6; older models still wait for the next turn.
+
 - **Fix: report Claude’s cache lifetime** — Pi extensions can distinguish five-minute and one-hour cache writes when Claude reports the breakdown.
 
 - **Add: cached summary forks** — `x-claude-bridge-fork: 1` summarizes a matching Claude session without appending to it and rejects missing or mismatched history.

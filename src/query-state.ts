@@ -7,6 +7,7 @@
 // Extracted from index.ts so tests can import without activating the extension.
 
 import type { AssistantMessage, AssistantMessageEventStream, Model, SimpleStreamOptions, ToolCallArgumentsStream } from "@earendil-works/pi-ai";
+import type { EffortLevel } from "@anthropic-ai/claude-agent-sdk";
 import type { McpResult } from "./extract-tool-results.js";
 import type { PromptStream } from "./prompt-stream.js";
 import { LiveRecording } from "./session-sync.js";
@@ -42,6 +43,8 @@ export interface AssistantStep {
 export class QueryContext {
 	// Query-scoped (fully isolated per query)
 	activeQuery: unknown | null = null;
+	/** Effort Claude Code runs this query at, as launched or last changed. */
+	effort: EffortLevel | undefined;
 	currentPiStream: AssistantMessageEventStream | null = null;
 	/** onResponse from the provider call that owns currentPiStream. */
 	currentOnResponse: SimpleStreamOptions["onResponse"] | undefined;

@@ -1671,6 +1671,24 @@ function steerBlocks(messages: Context["messages"]): ContentBlockParam[] | null 
 	return text ? [{ type: "text", text }] : null;
 }
 
+/** pi can change its thinking level mid-turn, and the parked query was launched
+ *  at the old one. Not awaited: stdin is a FIFO, so Claude Code applies it before
+ *  the steer written next. Some models ignore it on some Claude Code versions:
+ *  tests/int-cc-contracts.mjs pins the ones that do not. */
+function changeEffort(c: QueryContext, effort: EffortLevel): void {
+	const running = c.activeQuery as ReturnType<typeof query> | null;
+	if (!running || c.effort === effort) return;
+	const from = c.effort;
+	c.effort = effort;
+	running.applyFlagSettings({ effortLevel: effort }).then(
+		() => debug(`provider: effort ${from ?? "default"} -> ${effort} on the running query`),
+		(error) => {
+			c.effort = from;
+			debug(`provider: Claude Code kept effort ${from ?? "default"}:`, error);
+		},
+	);
+}
+
 /** Releases this turn's tool results to their MCP handlers, after first pushing
  *  any steer to CC.
  *
@@ -1690,7 +1708,10 @@ async function deliverToolResults(
 	steer: ContentBlockParam[] | null,
 	contextLength: number,
 	messages?: Context["messages"],
+	effort?: EffortLevel,
 ): Promise<void> {
+	// Newer Claude Code versions apply a change only once new input arrives.
+	if (steer && effort) changeEffort(c, effort);
 	if (messages) c.recording.results(messages);
 	if (steer) {
 		const text = steer.map((b) => (b.type === "text" ? b.text : "[image]")).join("\n");
@@ -1903,7 +1924,7 @@ function streamClaudeAgentSdk(model: Model<any>, context: Context, options?: Sim
 		// Delivery is async because the steer must reach CC's stdin *before* the
 		// tool result does — see deliverToolResults. Detached so the provider
 		// still returns its stream synchronously.
-		void deliverToolResults(resultCtx, allResults, steer, context.messages.length, context.messages);
+		void deliverToolResults(resultCtx, allResults, steer, context.messages.length, context.messages, effortForReasoning(model, options?.reasoning));
 		return stream;
 	}
 
@@ -2174,6 +2195,7 @@ function streamClaudeAgentSdk(model: Model<any>, context: Context, options?: Sim
 		};
 		queryCtx.commitRecording = commitRecording;
 		queryCtx.activeQuery = sdkQuery;
+		queryCtx.effort = effort;
 
 		// 4. Capture context for abort handling
 		const abortCtx = queryCtx;
