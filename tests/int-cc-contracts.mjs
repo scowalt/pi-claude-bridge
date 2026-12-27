@@ -1193,3 +1193,49 @@ test("resuming an inline prompt after a tool result preserves images without a s
 		rmSync(cwd, { recursive: true, force: true });
 	}
 });
+
+// --- Effort of a running query ---
+
+test("applyFlagSettings sent with a steer sets the effort of the running turn's next request", { timeout: 60_000 }, async () => {
+	// Opus 5.5 and other older models keep the launch effort on the pinned version.
+	const requests = [];
+	const api = await stubApi(requests, { toolCallsFirst: ["mcp__custom-tools__alpha"] });
+	let sendSteer;
+	let finish;
+	const steered = new Promise((resolve) => { sendSteer = resolve; });
+	const finished = new Promise((resolve) => { finish = resolve; });
+	const user = (text, extra) => ({ type: "user", parent_tool_use_id: null, message: { role: "user", content: text }, ...extra });
+	async function* input() {
+		yield user("Call alpha.");
+		await steered;
+		yield user("steered", { priority: "next" });
+		await finished;
+	}
+	const server = new McpServer({ name: "custom-tools", version: "1.0.0" }, { capabilities: { tools: {} } });
+	server.server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [noArgTool("alpha")] }));
+	let running;
+	let applied;
+	server.server.setRequestHandler(CallToolRequestSchema, async () => {
+		applied = running.applyFlagSettings({ effortLevel: "medium" });
+		sendSteer();
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		return { content: [{ type: "text", text: "alpha-VALUE" }] };
+	});
+	try {
+		running = query({
+			prompt: input(),
+			options: providerOptions({
+				model: "claude-opus-5-6", effort: "max", maxTurns: 3, persistSession: false,
+				mcpServers: { "custom-tools": { type: "sdk", name: "custom-tools", instance: server } },
+				env: { ...process.env, ANTHROPIC_BASE_URL: api.url, ENABLE_CLAUDEAI_MCP_SERVERS: "0", DISABLE_AUTO_COMPACT: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
+			}),
+		});
+		for await (const message of running) if (message.type === "result") break;
+		await applied;
+		assert.deepEqual(requests.slice(0, 2).map((r) => r.output_config?.effort), ["max", "medium"]);
+	} finally {
+		finish();
+		running?.close();
+		api.close();
+	}
+});

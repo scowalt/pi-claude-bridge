@@ -101,3 +101,43 @@ describe("deliverToolResults", () => {
 		assert.deepEqual(c.recording.recorded.digests, []);
 	});
 });
+
+describe("effort of the running query", () => {
+	const running = (order, applied = Promise.resolve()) => {
+		const c = new QueryContext();
+		c.effort = "max";
+		c.activeQuery = { applyFlagSettings: (settings) => { order.push(`effort:${settings.effortLevel}`); return applied; } };
+		c.pendingToolCalls.set("call-1", { toolName: "read", resolve: () => order.push("resolve:read") });
+		return c;
+	};
+
+	it("changes before the steer that joins, and only when it differs", async () => {
+		const rec = makeRecorder();
+		const c = running(rec.order);
+		c.promptStream = rec.promptStream();
+
+		await __test.deliverToolResults(c, [result("call-1")], steerText, 4, undefined, "medium");
+		assert.deepStrictEqual(rec.order, ["effort:medium", "push:actually stop", "ack", "resolve:read"]);
+
+		rec.order.length = 0;
+		await __test.deliverToolResults(c, [], steerText, 5, undefined, "medium");
+		assert.deepStrictEqual(rec.order, ["push:actually stop", "ack"]);
+	});
+
+	it("waits for a steer, so a bare tool result changes nothing", async () => {
+		const order = [];
+		const c = running(order);
+		await __test.deliverToolResults(c, [result("call-1")], null, 4, undefined, "medium");
+		assert.deepStrictEqual(order, ["resolve:read"]);
+		assert.equal(c.effort, "max");
+	});
+
+	it("still delivers when Claude Code refuses, and tries again with the next steer", async () => {
+		const rec = makeRecorder();
+		const c = running(rec.order, Promise.reject(new Error("no such level")));
+		c.promptStream = rec.promptStream();
+		await __test.deliverToolResults(c, [result("call-1")], steerText, 4, undefined, "medium");
+		assert.deepStrictEqual(rec.order, ["effort:medium", "push:actually stop", "ack", "resolve:read"]);
+		assert.equal(c.effort, "max");
+	});
+});
